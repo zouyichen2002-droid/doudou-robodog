@@ -1,0 +1,7 @@
+# Python 3.10+ ; 另需系统安装 ffmpeg (brew install ffmpeg)
+anthropic>=2.0
+websockets>=13
+numpy
+faster-whisper      # 本地语音识别 (纯键盘模式可不装)
+edge-tts            # 语音合成, 需联网; 不装则用 macOS `say`
+pillow              # 仅模拟小狗生成假照片用

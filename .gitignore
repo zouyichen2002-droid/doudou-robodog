@@ -1,0 +1,15 @@
+# 固件: Wi-Fi 密码等私密配置, 从 secrets.example.h 复制
+firmware/src/secrets.h
+firmware/.pio/
+firmware/.vscode/
+firmware/test/test_kin
+firmware/test/gait_cycle.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# 系统
+.DS_Store
