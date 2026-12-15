@@ -13,6 +13,7 @@ import struct
 import time
 
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 POSES = {"stand", "sit", "lie", "bow"}
 TRICKS = {"wag_tail": 2.0, "nod": 1.6, "shake_head": 1.6, "shake_paw": 3.8, "stretch": 2.8, "dance": 4.0}
@@ -47,6 +48,8 @@ class MockDog:
         self.task: asyncio.Task | None = None
         self.audio_bytes = 0
         self.log: list[str] = []   # 测试用: 记录执行过的动作
+        self.pings: list[float] = []  # 测试用: 收到心跳的时间
+        self.ws = None
 
     def say(self, *a):
         if self.verbose:
@@ -70,9 +73,14 @@ class MockDog:
                         break
             finally:
                 st.cancel()
+                if self.task and not self.task.done():
+                    self.task.cancel()   # 断线后不再执行 (真固件靠 3 s 心跳超时停下)
 
     async def send(self, obj):
-        await self.ws.send(json.dumps(obj, ensure_ascii=False))
+        try:
+            await self.ws.send(json.dumps(obj, ensure_ascii=False))
+        except ConnectionClosed:
+            pass  # 已断开: 丢弃
 
     async def state_loop(self):
         while True:
@@ -80,6 +88,10 @@ class MockDog:
                              "torque": self.torque, "fallen": False, "bat": self.bat, "pitch": 0.5, "roll": -0.3,
                              "dist": self.dist, "touch": False, "speaking": False})
             await asyncio.sleep(0.2)
+
+    async def event(self, e: str, msg: str = ""):
+        """测试用: 模拟固件主动上报的事件 (fall / low_battery / obstacle / touch / heartbeat_lost)"""
+        await self.send({"t": "event", "e": e, "id": 0, "msg": msg})
 
     async def finish(self, aid, ok=True, msg=""):
         self.busy, self.action = False, "idle"
@@ -138,6 +150,7 @@ class MockDog:
     async def on_cmd(self, m):
         cmd = m.get("cmd")
         if cmd == "ping":
+            self.pings.append(time.time())
             return
         if cmd == "act":
             if self.task and not self.task.done():

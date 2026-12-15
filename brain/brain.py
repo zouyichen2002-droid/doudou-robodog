@@ -87,6 +87,34 @@ LOCAL_COMMANDS: list[tuple[re.Pattern, str, dict]] = [
 LOCAL_DESC = {"stop": "停下了", "sit": "坐下了", "stand": "站起来了", "lie": "趴下了",
               "shake_paw": "和主人握了手", "wag_tail": "摇了尾巴"}
 
+# 走路类本地口令: "往前走三步" "后退2步" "左转" "转个圈" ... (步数可选, 默认见第三列)
+_NUM = r"(\d+|[一二两三四五六七八九十]+)"
+LOCAL_WALKS: list[tuple[re.Pattern, str, int, str]] = [
+    (re.compile(rf"^(往前走|向前走|往前|向前|前进|过来){_NUM}?步?$"), "forward", 3, "往前走了"),
+    (re.compile(rf"^(往后退|向后退|后退|退后|往后走|向后走){_NUM}?步?$"), "backward", 3, "往后退了"),
+    (re.compile(rf"^(左转|向左转|往左转|转向左边){_NUM}?步?$"), "left", 5, "向左转了"),
+    (re.compile(rf"^(右转|向右转|往右转|转向右边){_NUM}?步?$"), "right", 5, "向右转了"),
+    (re.compile(r"^(转圈|转个圈|转一圈|转圈圈)$"), "left", 18, "转了一圈"),
+]
+LOCAL_BARK = re.compile(rf"^(叫|叫一声|叫两声|叫三声|汪|叫{_NUM}声)$")
+
+
+def cn_num(s: str | None, default: int) -> int:
+    """'3' / '三' / '两' / '十二' -> int"""
+    if not s:
+        return default
+    if s.isdigit():
+        return int(s)
+    d = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+    if s == "十":
+        return 10
+    if s.startswith("十"):
+        return 10 + d.get(s[1:], 0)
+    if "十" in s:
+        a, _, b = s.partition("十")
+        return d.get(a, 1) * 10 + d.get(b, 0)
+    return d.get(s, default)
+
 
 def normalize(text: str, dog_name: str) -> str:
     t = re.sub(r"[\s，。！？、,.!?~～…]", "", text)
@@ -121,6 +149,23 @@ class Brain:
                     if res.get("ok"):
                         await self.dog.play_pcm(Mouth.bark(1))
                 return True
+        for pat, direction, default, what in LOCAL_WALKS:
+            m = pat.match(t)
+            if m:
+                steps = max(1, min(20, cn_num(m.group(2) if m.lastindex and m.lastindex >= 2 else None, default)))
+                log.info("本地快速执行: walk %s x%d", direction, steps)
+                res = await self.dog.act("walk", timeout=steps * 1.2 + 8, dir=direction, steps=steps, speed=1)
+                self.notes.append(f"主人说了'{text}'，你{what}" +
+                                  ("。" if res.get("ok") else f"(但失败了: {res.get('msg')})。"))
+                if not res.get("ok"):
+                    await self.dog.face("surprised")
+                return True
+        m = LOCAL_BARK.match(t)
+        if m:
+            n = {"叫两声": 2, "叫三声": 3}.get(t, cn_num(m.group(2), 1) if m.lastindex and m.lastindex >= 2 else 1)
+            await self.dog.play_pcm(Mouth.bark(max(1, min(5, n))))
+            self.notes.append(f"主人说了'{text}'，你汪汪叫了。")
+            return True
         return False
 
     # ------------------------------------------------------------- 工具执行

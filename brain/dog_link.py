@@ -147,10 +147,14 @@ class DogLink:
                 fut.set_result(b[5:])
 
     async def _heartbeat(self):
+        """每秒一次心跳. 固件 3 s 收不到任何消息就停止走路, 所以这个任务绝不能因为一次发送失败而退出."""
         while True:
             await asyncio.sleep(1.0)
             if self._ws is not None:
-                await self.send({"cmd": "ping"})
+                try:
+                    await self.send({"cmd": "ping"})
+                except ConnectionError:
+                    pass  # 刚好断开: 等重连后继续
 
     # ------------------------------------------------------------------ API
     async def send(self, obj: dict):
@@ -172,7 +176,11 @@ class DogLink:
         aid = self._new_id()
         fut = asyncio.get_running_loop().create_future()
         self._pending[aid] = fut
-        await self.send({"cmd": "act", "id": aid, "type": type_, **params})
+        try:
+            await self.send({"cmd": "act", "id": aid, "type": type_, **params})
+        except ConnectionError:
+            self._pending.pop(aid, None)
+            raise
         try:
             return await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
@@ -200,15 +208,26 @@ class DogLink:
     async def mic(self, on: bool):
         await self.send({"cmd": "mic", "on": on})
 
-    async def play_pcm(self, pcm16: bytes, chunk: int = 8192):
-        """把 16kHz 单声道 PCM16 发给小狗扬声器 (狗端有 20 s 缓冲)"""
-        if self._ws is None:
-            return
+    async def play_pcm(self, pcm16: bytes, chunk: int = 8192, max_ahead_s: float = 12.0):
+        """把 16kHz 单声道 PCM16 发给小狗扬声器.
+        狗端只有 20 s 缓冲, 满了会丢; 所以最多领先实际播放 max_ahead_s 秒, 再多就按播放速度慢慢发."""
+        t0 = time.monotonic()
+        sent_s = 0.0
         for i in range(0, len(pcm16), chunk):
+            ws = self._ws
+            if ws is None:
+                return
             part = pcm16[i:i + chunk]
             if len(part) % 2:
                 part = part[:-1]
-            await self._ws.send(b"\x03" + part)
+            ahead = sent_s - (time.monotonic() - t0)
+            if ahead > max_ahead_s:
+                await asyncio.sleep(ahead - max_ahead_s)
+            try:
+                await ws.send(b"\x03" + part)
+            except ConnectionClosed:
+                return
+            sent_s += len(part) / 2 / 16000
 
     async def raw(self, obj: dict):
         await self.send(obj)

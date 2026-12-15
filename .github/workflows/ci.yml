@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  brain:
+    name: 电脑端大脑 (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    defaults:
+      run:
+        working-directory: brain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install "anthropic>=2.21" "websockets>=13" numpy pillow
+      - name: 大脑离线测试 (真实 SDK + 模拟 API + 模拟小狗)
+        run: python test_brain.py
+      - name: 端到端测试 (本地口令, 障碍/低电, 喊停, 事件, 断线重连, 心跳)
+        run: python test_e2e.py
+      - name: 语音链路测试 (VAD, 叫声, 音频下发)
+        run: python test_voice.py
+
+  mechanical:
+    name: 机械 (CAD 碰撞检查 + 力矩校核)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install manifold3d trimesh numpy matplotlib
+      - name: 固件逆运动学主机测试
+        working-directory: firmware/test
+        run: |
+          c++ -std=c++17 -O2 -Wall -I../src test_kinematics.cpp ../src/kinematics.cpp -o test_kin
+          ./test_kin
+      - name: CAD 自检 + 腿部扫掠碰撞检查
+        working-directory: mechanical
+        run: python robodog_cad.py --check
+      - name: 力矩校核 + C++/Python 逆解一致性
+        working-directory: mechanical
+        run: python statics.py ../firmware/test/gait_cycle.csv
+
+  electronics:
+    name: 电路 (ERC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install schemdraw matplotlib
+      - name: 网表 + 电气规则检查
+        working-directory: electronics
+        run: python schematic.py
+
+  firmware:
+    name: 固件编译 (XIAO ESP32-S3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio
+      - name: 编译 (用示例 secrets.h)
+        working-directory: firmware
+        run: |
+          cp src/secrets.example.h src/secrets.h
+          pio run

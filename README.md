@@ -2,6 +2,8 @@
 
 > An open-source, 3D-printable quadruped robot puppy (ESP32-S3) whose brain is Claude running on your PC: voice commands, vision, tricks. Docs in Chinese.
 
+[![CI](https://github.com/zouyichen2002-droid/doudou-robodog/actions/workflows/ci.yml/badge.svg)](https://github.com/zouyichen2002-droid/doudou-robodog/actions/workflows/ci.yml)
+
 一只能真正做出来的桌面四足机器狗：**8 自由度腿 + 2 自由度脖子 + 摇尾巴**，头上有 OLED 眼睛、摄像头、麦克风、喇叭、测距和摸头传感器。
 小狗身体里只跑实时控制；"脑子"在电脑上，用 Claude 听懂人话、看懂画面，再通过工具调用指挥小狗。
 
@@ -247,9 +249,15 @@ export ANTHROPIC_API_KEY=...   # 或者用 `ant auth login` 登录
 **先不接硬件、不花钱试一下**：
 
 ```bash
-python main.py --mock --no-llm --text     # 模拟小狗 + 只认本地口令 (坐下/趴下/握手/停…)
+python main.py --mock --no-llm --text     # 模拟小狗 + 只认本地口令 (坐下/往前走三步/左转/停…)
 python test_brain.py                      # 离线测试: 真实 SDK 请求格式 + 模拟 API + 模拟小狗
+python test_e2e.py                        # 端到端: 障碍/低电/喊停/摔倒事件/断线重连/心跳
+python test_voice.py                      # 语音链路: TTS、断句 (VAD)、叫声、音频下发
 ```
+
+> 如果 8765 端口已被别的程序占用，加 `--port 8790`，并把固件 `secrets.h` 里的 `BRAIN_PORT` 改成同一个端口。
+
+每次推送到 GitHub 都会自动跑一遍全部检查 (见 [.github/workflows/ci.yml](.github/workflows/ci.yml))：大脑三套测试 (Python 3.10 / 3.12)、固件逆运动学主机测试、CAD 碰撞检查、力矩校核、原理图 ERC、固件编译。
 
 **接上 Claude，用键盘对模拟小狗说话**：
 
@@ -266,7 +274,12 @@ python main.py --effort medium  # 复杂指令 (比如"去看看桌子上有几�
 
 ### 工作方式
 
-- **本地快速通道**：坐下、站起来、趴下、握手、摇尾巴这类简单口令用正则直接匹配执行，零延迟、不花 token。
+- **本地快速通道**：简单口令用正则直接匹配执行，零延迟、不花 token，没有 API key 时 (`--no-llm`) 也能用：
+  - 姿态 / 把戏：坐下、站起来、趴下、握手、摇尾巴
+  - 走路：往前走 N 步、后退 N 步、左转、右转、转个圈 (N 可以写"三"或"3"，最多 20 步)
+  - 叫：叫一声、叫三声、汪
+  - 停：停、别动、站住 (最高优先级)
+  - 更复杂的话 (比如"你往前走三步看看") 交给 Claude。
 - **Claude 工具调用**：其余的话交给 `claude-opus-5-5`，它可以调用 `move (走/转向) / set_pose / do_trick / look (拍照) / bark / set_face / get_status / stop` 等工具，按顺序完成多步指令；动作失败 (比如有障碍) 会作为错误结果返回给 Claude，让它自己决定怎么办或者跟主人解释。
 - **"看"**：`look` 工具会转头、拍一张 JPEG 直接作为图片交给 Claude，所以能回答"前面有什么""那个球是什么颜色"。
 - **对话记忆**：同一段对话只追加不改写，10 分钟没说话或者对话太长会自动开始新的一段。
@@ -323,9 +336,13 @@ python calibrate.py
 | 固件逆运动学主机测试，C++ 与 Python 结果一致 (最大误差 0.005°) | ✅ |
 | 原理图 ERC (网络连接、电压域、I2C 地址) | ✅ |
 | 电脑大脑 ↔ 模拟小狗联调 (本地口令、喊停打断) | ✅ |
-| 大脑离线测试 (真实 SDK 请求格式 + 模拟 API) | ✅ |
+| 大脑离线测试 (真实 SDK 请求格式 + 模拟 API) | ✅ `test_brain.py` |
+| 端到端：障碍/低电拒绝、走路中喊停 (约 20 ms)、摔倒/低电/摸头事件、断线重连、心跳自恢复 | ✅ `test_e2e.py` |
+| 语音合成 (macOS `say`)、断句 VAD、抗短促噪声、叫声、音频限速下发 | ✅ `test_voice.py` |
+| GitHub Actions 自动测试 | ✅ 每次推送 |
 | 真实 Claude API 调用 | ⏳ 需要你的 API key |
-| 语音识别 / 语音合成 / 麦克风链路 | ⏳ 未在真机上测 |
+| Whisper 语音识别、edge-tts | ⏳ 未安装测试 (`test_voice.py` 装了会自动测) |
+| 小狗麦克风 / 喇叭真机链路 | ⏳ 需要实物 |
 | 实物打印、组装、舵机方向、IMU 安装方向 | ⏳ 需要实物 |
 | 舵机/舵盘外形尺寸 | ⚠️ 按常见规格估计，请实测后修改 `P` |
 

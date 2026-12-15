@@ -3,7 +3,7 @@
     python main.py                 # 语音 + 键盘, 等真小狗连上来
     python main.py --mock          # 同时启动一只模拟小狗 (不需要硬件)
     python main.py --text          # 只用键盘打字下指令
-    python main.py --no-llm        # 不调用 Claude, 只认本地口令 (停/坐下/站起来/趴下/握手/摇尾巴)
+    python main.py --no-llm        # 不调用 Claude, 只认本地口令 (停/坐下/站起来/趴下/握手/摇尾巴/往前走N步/后退/左转/右转/转圈/叫)
 
 需要: ANTHROPIC_API_KEY (或 `ant auth login`), ffmpeg; 语音模式还需要 faster-whisper.
 """
@@ -68,7 +68,7 @@ class App:
             if await self.brain.try_local(text):
                 continue
             if self.args.no_llm:
-                print("   (--no-llm 模式只认: 停/坐下/站起来/趴下/握手/摇尾巴)")
+                print("   (--no-llm 模式只认: 停 / 坐下 / 站起来 / 趴下 / 握手 / 摇尾巴 / 往前走N步 / 后退N步 / 左转 / 右转 / 转圈 / 叫一声)")
                 continue
             self.current = asyncio.create_task(self.brain.handle(text))
             try:
