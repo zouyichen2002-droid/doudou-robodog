@@ -112,10 +112,16 @@ async def main():
 
     # ---------- 4. Whisper ----------
     if _has("faster_whisper") and pcms and not skipped:
-        ears3 = Ears(asyncio.Queue(), whisper_model=os.environ.get("WHISPER", "base"))
+        ears3 = Ears(asyncio.Queue(), whisper_model=os.environ.get("WHISPER", "base"), dog_name="豆豆")
         text = await ears3.transcribe(pcms[0].astype(np.float32) / 32768)
         print(f"✓ Whisper 识别: '{text}'")
-        assert "坐" in text, text
+        assert "豆豆" in text, f"名字没识别出来: {text}"
+        # 幻听保护: 纯噪声不应出字, 带提示原文的输出要丢弃
+        quiet = (np.random.default_rng(5).standard_normal(SR * 2) * 0.05).astype(np.float32)
+        assert await ears3.transcribe(quiet) == "", "纯噪声不应识别出文字"
+        assert ears3.clean("以下是对机器小狗豆豆说的普通话。") == ""
+        assert ears3.clean("豆豆 搖尾巴") == "豆豆 摇尾巴"
+        print("✓ Whisper 幻听保护: 纯噪声不出字, 提示原文被丢弃, 繁体转简体")
     else:
         skipped.append("Whisper 识别 (未安装 faster-whisper)")
 

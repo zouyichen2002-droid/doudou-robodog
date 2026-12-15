@@ -23,14 +23,22 @@ SR = 16000
 # =============================================================================
 # 耳朵
 # =============================================================================
+# Whisper 常输出繁体字, 转回简体 (只列口令里会用到的字)
+T2S = str.maketrans("搖轉後頭邊來過門聲兩隻麼這們說話見個開關點擺", "摇转后头边来过门声两只么这们说话见个开关点摆")
+
+
 class Ears:
     def __init__(self, mic_queue: asyncio.Queue, whisper_model: str = "small", language: str = "zh",
-                 on_speech_start=None):
+                 on_speech_start=None, dog_name: str = "豆豆"):
         self.q = mic_queue
         self.model_name = whisper_model
         self.language = language
         self._model = None
         self.on_speech_start = on_speech_start
+        self.dog_name = dog_name
+        # 提示里放名字 (不要放示例口令! 听不清时 Whisper 会把提示原样吐出来, 狗就会自己动起来)
+        # 实测 (base 模型, 80 句): 名字识别 1/80 -> 56/80, 纯噪声幻听 5/5 -> 0/5
+        self.prompt = f"以下是对机器小狗{dog_name}说的普通话。"
 
     def _load(self):
         if self._model is None:
@@ -77,9 +85,17 @@ class Ears:
         def run():
             model = self._load()
             segs, _ = model.transcribe(audio, language=self.language, beam_size=1, vad_filter=False,
-                                       initial_prompt="以下是对机器小狗的普通话口令。")
+                                       initial_prompt=self.prompt, hotwords=self.dog_name)
             return "".join(s.text for s in segs).strip()
-        return await asyncio.to_thread(run)
+        return self.clean(await asyncio.to_thread(run))
+
+    def clean(self, text: str) -> str:
+        """繁转简; 输出里带了提示词原文 (幻听) 就整句丢掉"""
+        text = text.translate(T2S).strip()
+        if "机器小狗" in text or "普通话" in text:
+            log.info("丢弃疑似幻听: %s", text)
+            return ""
+        return text
 
 
 # =============================================================================

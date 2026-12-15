@@ -10,7 +10,7 @@ import asyncio
 import time
 
 from dog_link import DogLink
-from main import App
+from main import App, is_stop
 from mock_dog import MockDog
 from voice import Mouth
 
@@ -85,6 +85,12 @@ async def main():
     assert time.time() - t0 < 0.5
     assert "walk:forward:10" not in mock.log
     print(f"✓ 走路中喊停: {1000 * (time.time() - t0):.0f} ms 内停下")
+    # 语音识别常把"停"听错: 整句只是近音字时也要停; 但正常句子里带这些字不能误停
+    for t in ["停", "停下", "豆豆，停下！", "别动", "不许动", "请", "请下。", "挺", "豆豆 请下"]:
+        assert is_stop(t, "豆豆"), t
+    for t in ["请坐下", "听话", "豆豆，往前走", "挺好的", "你听到了吗"]:
+        assert not is_stop(t, "豆豆"), t
+    print("✓ 喊停的近音字 (请/挺/请下…) 也会停, 正常句子不误停")
 
     # ---------- 4. 语音: 没叫名字时忽略, 叫过名字 20 秒内不用再叫 ----------
     n = len(mock.log)

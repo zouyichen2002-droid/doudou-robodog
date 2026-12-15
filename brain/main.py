@@ -20,6 +20,15 @@ from dog_link import DogLink
 from voice import Ears, Mouth
 
 STOP_WORDS = {"停", "停下", "停止", "别动", "站住", "不许动", "stop"}
+# 语音识别常把"停"听成这些. 整句只有这些音时也当作"停": 多停一次没有坏处, 漏掉一次"停"才危险.
+# (实测 Whisper base: 单字"停" 8 次里 0 次识别对, 多数听成"请")
+STOP_SOUNDALIKES = {"请", "挺", "听", "亭", "婷", "廷", "庭", "请下", "挺下", "听下", "亭下", "停停",
+                    "停一下", "请停", "请停下", "别懂", "别冻", "憋动", "不需动", "不许冻"}
+
+
+def is_stop(text: str, dog_name: str) -> bool:
+    n = normalize(text, dog_name)
+    return n in STOP_WORDS or n in STOP_SOUNDALIKES or any(w in n for w in ("停下", "别动", "不许动"))
 ATTENTION_S = 20.0   # 叫过名字/摸过头之后 20 秒内不用再叫名字
 
 
@@ -41,8 +50,7 @@ class App:
         text = text.strip()
         if not text:
             return
-        n = normalize(text, self.args.name)
-        if n in STOP_WORDS or any(w in n for w in ("停下", "别动", "不许动")):
+        if is_stop(text, self.args.name):
             # 停: 最高优先级, 打断一切
             print("🛑 停!", flush=True)
             await self.dog.stop()
@@ -88,7 +96,7 @@ class App:
             await self.submit(line, from_voice=False)
 
     async def voice(self):
-        ears = Ears(self.dog.mic_queue, whisper_model=self.args.whisper,
+        ears = Ears(self.dog.mic_queue, whisper_model=self.args.whisper, dog_name=self.args.name,
                     on_speech_start=lambda: self.dog.face("listening"))
         async for audio in ears.utterances():
             if self.dog.state.speaking:
